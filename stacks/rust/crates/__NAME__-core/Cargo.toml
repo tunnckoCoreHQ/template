@@ -1,0 +1,8 @@
+[package]
+name = "__NAME__-core"
+description = "The library of __NAME__: __DESCRIPTION__"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "../../README.md"

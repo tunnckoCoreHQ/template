@@ -1,0 +1,15 @@
+[package]
+name = "__NAME__-cli"
+description = "__DESCRIPTION__"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+
+[[bin]]
+name = "__NAME__"
+path = "src/main.rs"
+
+[dependencies]
+__NAME__-core = { version = "0.0.0", path = "../__NAME__-core" }

@@ -1,0 +1,13 @@
+[git]
+default_branch = "master"
+# A release tags each crate: `v<version>` for the CLI, and `<crate>-v<version>` for the others.
+short_tags = "__NAME__-cli"
+tag_unpublished = false
+
+[github]
+repository = "tunnckoCoreHQ/__NAME__"
+
+[packages]
+ignore_unpublished = true
+# Every published crate takes its version from the workspace, so they are one group.
+fixed = [["cargo/__NAME__-core", "cargo/__NAME__-cli"]]

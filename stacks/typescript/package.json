@@ -1,0 +1,23 @@
+{
+  "name": "__NAME__-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "turbo run build",
+    "check": "ultracite fix --type-aware --type-check && turbo run check && lat-core check",
+    "test": "turbo run test"
+  },
+  "devDependencies": {
+    "@changesets/cli": "3.0.3",
+    "@lat.md/core": "0.1.6",
+    "@types/node": "catalog:",
+    "alchemy": "0.94.0",
+    "oxfmt": "0.71.0",
+    "oxlint": "1.95.0",
+    "tsrs": "7.1.0-beta.tsrs5",
+    "turbo": "2.11.7",
+    "typescript": "catalog:",
+    "ultracite": "7.12.2"
+  },
+  "packageManager": "pnpm@11.22.0"
+}

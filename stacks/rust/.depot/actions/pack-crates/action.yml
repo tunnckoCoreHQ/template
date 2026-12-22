@@ -1,0 +1,19 @@
+name: Pack the crates
+description: Puts the `.crate` file of every crate that goes to crates.io into the assets of the release. A crate with `publish = false` gets none.
+
+inputs:
+  path:
+    description: The folder of the assets.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ASSETS: ${{ inputs.path }}
+      run: |
+        crates=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.publish != []) | "\(.name) \(.version)"')
+        if [ -z "$crates" ]; then exit 0; fi
+        cargo package --no-verify $(sed 's/^\(.*\) .*/-p \1/' <<< "$crates")
+        while read -r name version; do cp "target/package/$name-$version.crate" "$ASSETS/"; done <<< "$crates"

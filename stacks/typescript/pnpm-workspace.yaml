@@ -1,0 +1,14 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+allowBuilds:
+  esbuild: true
+  msgpackr-extract: true
+  sharp: true
+  workerd: true
+
+catalogMode: prefer
+
+catalog:
+  "@types/node": 24.19.0
+  typescript: 7.0.2
