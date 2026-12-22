@@ -2,6 +2,9 @@
     name: ${{ needs.plan.outputs.channel }} build
     needs: plan
     runs-on: depot-ubuntu-24.04-4
+    # Empty when the push publishes none.
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -10,7 +13,10 @@
       - run: pnpm build
       - if: needs.plan.outputs.publish == 'true'
         name: Pack the npm package
-        run: bash .depot/pack.sh "${{ needs.plan.outputs.channel }}" pack
+        id: pack
+        run: |
+          bash .depot/pack.sh "${{ needs.plan.outputs.channel }}" pack
+          echo "version=$(cat pack/version)" | tee -a "$GITHUB_OUTPUT"
       - if: needs.plan.outputs.publish == 'true'
         uses: actions/upload-artifact@v7
         with:

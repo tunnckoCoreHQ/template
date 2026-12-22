@@ -9,6 +9,9 @@
           - arch: aarch64
             runner: depot-ubuntu-24.04-arm-4
     runs-on: ${{ matrix.runner }}
+    # Both machines set the same version. It is empty when the push publishes none.
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -19,6 +22,10 @@
           tools: sampo@0.28.0
       - if: needs.plan.outputs.channel == 'nightly' && needs.plan.outputs.publish == 'true'
         uses: ./.depot/actions/nightly-version
+      - if: needs.plan.outputs.publish == 'true'
+        name: Read the version that the push publishes
+        id: version
+        run: sed -n 's/^version = "\(.*\)"$/version=\1/p' Cargo.toml | head -n 1 | tee -a "$GITHUB_OUTPUT"
       - run: cargo build --release -p __NAME__-cli
       - name: Pack the binary
         run: |

@@ -7,7 +7,8 @@ name: release
 #             `nightly`.
 #   build     what the publish job ships.
 #   site      production at __NAME__.wgw.lol for `prod`, and the preview at
-#             nightly.__NAME__.wgw.lol for `nightly`.
+#             nightly.__NAME__.wgw.lol for `nightly`. Then it checks that the
+#             address serves the commit.
 #   publish   prod: the packages, the tag `v<version>`, and the GitHub release.
 #             nightly: the same for the version
 #             `<version>-nightly.<UTC date>.<commit count>`, when the push adds
@@ -56,27 +57,37 @@ __SLOT_release-build__
     concurrency:
       group: site-${{ needs.plan.outputs.channel }}
       cancel-in-progress: false
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.depot/actions/setup-site
       - uses: ./.depot/actions/build-site
+        with:
+          channel: ${{ needs.plan.outputs.channel }}
+          commit: ${{ github.sha }}
+          version: ${{ needs.build.outputs.version }}
       - name: Deploy the site
+        id: deploy
         working-directory: site
         env:
           CHANNEL: ${{ needs.plan.outputs.channel }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "::warning::Not deployed, because this repo has no secret CLOUDFLARE_API_TOKEN. See lat.md/website.md."
             exit 0
           fi
           case "$CHANNEL" in
-            prod) pnpm exec cf deploy ;;
-            nightly) pnpm exec cf previews deploy --preview-name nightly ;;
+            prod) pnpm exec cf deploy --prebuilt ;;
+            nightly) pnpm exec cf previews deploy --prebuilt --preview-name nightly ;;
             *) echo "::error::No channel \"$CHANNEL\"."; exit 1 ;;
           esac
+          echo "deployed=true" >> "$GITHUB_OUTPUT"
+      - name: Check that the site serves this commit
+        if: steps.deploy.outputs.deployed == 'true'
+        env:
+          URL: ${{ needs.plan.outputs.channel == 'prod' && 'https://__NAME__.wgw.lol' || 'https://nightly.__NAME__.wgw.lol' }}
+        run: bash .depot/version.sh check "$URL" "$GITHUB_SHA"
 
 __SLOT_release-app__
   publish:

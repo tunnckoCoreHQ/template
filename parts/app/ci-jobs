@@ -15,14 +15,17 @@
       checks: read
       contents: read
       pull-requests: write
-    env:
-      DEPLOYS: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v7
+      # This workflow never gets the token of Cloudflare. So the comment of the
+      # preview tells whether it deployed an app, which a repo without the
+      # secrets of a deploy does not.
       - name: Wait for the preview of this commit
+        id: preview
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
           while true; do
             conclusion=$(gh api "repos/$GITHUB_REPOSITORY/commits/$COMMIT/check-runs" -X GET -f check_name="preview / preview" --jq '.check_runs | max_by(.id) | .conclusion // empty') || conclusion=
@@ -32,18 +35,22 @@
               *) echo "::error::The preview ended as $conclusion."; exit 1 ;;
             esac
           done
-          if [ "$DEPLOYS" != true ]; then
-            echo "::warning::Nothing to verify, because this repo has no secret CLOUDFLARE_API_TOKEN. See lat.md/app.md."
+          comments=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.user.type == "Bot" and (.body | startswith("<!-- __NAME__-app-preview -->"))) | .id')
+          if [ -n "$comments" ]; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Nothing to verify, because the preview deployed no app. See lat.md/app.md."
           fi
-      - if: env.DEPLOYS == 'true'
+      - if: steps.preview.outputs.app == 'true'
         uses: ./.depot/actions/setup-app
         with:
           stage: pr-${{ github.event.pull_request.number }}
-      - if: env.DEPLOYS == 'true'
+      - if: steps.preview.outputs.app == 'true'
         uses: ./.depot/actions/verify
         with:
           commit: ${{ github.event.pull_request.head.sha }}
-      - if: always() && env.DEPLOYS == 'true'
+      - if: always() && steps.preview.outputs.app == 'true'
         uses: ./.depot/actions/verify-report
         with:
           pr: ${{ github.event.pull_request.number }}

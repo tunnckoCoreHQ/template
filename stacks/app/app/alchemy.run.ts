@@ -1,5 +1,5 @@
 import alchemy from "alchemy";
-import { Worker } from "alchemy/cloudflare";
+import { Assets, Worker } from "alchemy/cloudflare";
 import { CloudflareStateStore } from "alchemy/state";
 
 // ci/stage.sh sets both.
@@ -17,7 +17,8 @@ const app = await alchemy("__NAME__-app", {
 });
 
 await Worker("app", {
-  bindings: { COMMIT_SHA: process.env.COMMIT_SHA ?? "" },
+  // Cloudflare serves these files itself, and the Worker gets every other request.
+  bindings: { ASSETS: await Assets({ path: "dist/client" }) },
   compatibilityDate: "2026-07-09",
   domains: [new URL(origin).host],
   entrypoint: "dist/index.js",

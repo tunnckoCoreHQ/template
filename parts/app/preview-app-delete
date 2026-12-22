@@ -2,14 +2,17 @@
       # A pull request that opened again keeps its app.
       - name: Delete the app
         id: delete-app
-        if: github.event.action == 'closed' && env.CLOUDFLARE_API_TOKEN != ''
+        if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
         working-directory: app
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ALCHEMY_PASSWORD: ${{ secrets.ALCHEMY_PASSWORD }}
           ALCHEMY_STATE_TOKEN: ${{ secrets.ALCHEMY_STATE_TOKEN }}
         run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then exit 0; fi
           if [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .state)" != closed ]; then exit 0; fi
           pnpm exec alchemy destroy --stage "$STAGE"
           node cleanup-certificates.ts

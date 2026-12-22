@@ -2,15 +2,32 @@
       - uses: ./.depot/actions/setup-app
         with:
           stage: pr-${{ github.event.pull_request.number }}
+      - if: github.event.action != 'closed'
+        uses: ./.depot/actions/build-app
+        with:
+          channel: preview
+          commit: ${{ github.event.pull_request.head.sha }}
+          pr: ${{ github.event.pull_request.number }}
       - name: Deploy the app
         id: app
-        if: github.event.action != 'closed'
+        if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
         working-directory: app
         env:
-          COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ALCHEMY_PASSWORD: ${{ secrets.ALCHEMY_PASSWORD }}
           ALCHEMY_STATE_TOKEN: ${{ secrets.ALCHEMY_STATE_TOKEN }}
-        run: pnpm build && bash ci/deploy.sh
+        run: bash ci/deploy.sh
+      # Cloudflare issues the certificate of a new domain a few minutes after
+      # the deploy.
+      - name: Check that the app serves this commit
+        if: steps.app.outputs.deployed == 'true'
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          curl -fsS -o /dev/null --retry 60 --retry-delay 10 --retry-all-errors "$APP_ORIGIN"
+          bash .depot/version.sh check "$APP_ORIGIN" "$COMMIT"
+      # The job verify of ci.yml reads this comment to know that the app is there.
       - name: Comment the app URL
         if: steps.app.outputs.deployed == 'true'
         uses: ./.depot/actions/preview-comment

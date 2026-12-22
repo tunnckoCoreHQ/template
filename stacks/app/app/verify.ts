@@ -25,8 +25,9 @@ const proofs: Proof[] = [
   {
     claim: "The stage runs this commit.",
     run: async () => {
-      const response = await fetch(`${origin}/version`);
-      assert.deepEqual(await response.json(), { commit });
+      const response = await fetch(`${origin}/version.json`);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.partialDeepStrictEqual(await response.json(), { commit });
     },
   },
 ];
