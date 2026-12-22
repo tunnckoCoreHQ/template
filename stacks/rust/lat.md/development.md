@@ -65,4 +65,4 @@ The job `ci` runs the checks on the pushed commit first, and nothing publishes u
 2. While a changeset waits, the job `release` opens or updates the pull request "chore: release __NAME__" from the branch `release/master`. It removes the changesets, sets the new version, and writes the changelogs.
 3. The merge of that pull request makes the stable release: the crates, the tag `v<version>`, and the GitHub release.
 
-A GitHub release has the binary for each architecture, the `.crate` files, and `badge.json`, which feeds the badges of the README. The tag tells that a stable release is done, so a release that fails before its tag runs again on the next push.
+A GitHub release has the binary for each architecture, the `.crate` file of each crate that goes to crates.io, and `badge.json`, which feeds the badges of the README. The tag tells that a stable release is done, so a release that fails before its tag runs again on the next push.
