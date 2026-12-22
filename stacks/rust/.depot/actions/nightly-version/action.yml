@@ -22,6 +22,6 @@ runs:
         day=$(TZ=UTC0 git log -1 --format=%cd --date=format-local:%Y%m%d)
         version="$planned-nightly.$day.$(git rev-list --count HEAD)"
         sed -i "0,/^version = \"[^\"]*\"$/s//version = \"$version\"/" Cargo.toml
-        sed -i "s/^__NAME__-core = { version = \"[^\"]*\"/__NAME__-core = { version = \"=$version\"/" crates/__NAME__-cli/Cargo.toml
+        sed -i -E "s/^(__NAME__-[a-z0-9-]+ = \{ version = )\"[^\"]*\"/\1\"=$version\"/" crates/*/Cargo.toml
         cargo update --workspace
         echo "version=$version" | tee -a "$GITHUB_OUTPUT"

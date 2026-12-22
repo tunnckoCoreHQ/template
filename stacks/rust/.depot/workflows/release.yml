@@ -129,6 +129,8 @@ jobs:
         uses: ./.depot/actions/pack-crates
         with:
           path: ${{ runner.temp }}/assets
+      # The command is `publish`, because a changeset can land before the
+      # release PR does, and then Sampo by itself only updates the release PR.
       - if: needs.plan.outputs.channel == 'stable'
         name: Publish the crates and create the GitHub release
         uses: bruits/sampo/crates/sampo-github-action@cargo-sampo-github-action-v0.25.0

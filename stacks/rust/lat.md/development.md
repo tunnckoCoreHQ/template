@@ -30,13 +30,15 @@ Every crate takes one version from [[Cargo.toml]], and [[.sampo/config.toml]] ho
 
 The Depot CI secret `CARGO_REGISTRY_TOKEN` is the only access to crates.io. Each repo has its own, so a new repo publishes nothing until the user adds it.
 
-The user makes the token at https://crates.io/settings/tokens with the scopes `publish-new` and `publish-update`, for the crates `__NAME__-*`. Then this command asks for the value:
+The user makes the token at https://crates.io/settings/tokens with the scopes `publish-new` and `publish-update`, for the crates `__NAME__-*`. Then this command asks for the value. Only the branch `master` gets it, so no pull request reads it:
 
 ```sh
-depot ci secrets set CARGO_REGISTRY_TOKEN __NAME__ --repo tunnckoCoreHQ/__NAME__
+depot ci secrets set CARGO_REGISTRY_TOKEN __NAME__ --repo tunnckoCoreHQ/__NAME__ --branch master
 ```
 
 Add the secret before the first changeset lands, because a nightly without it fails.
+
+A crate names another crate of the workspace with a `version` and a `path`, because crates.io takes no dependency without a version.
 
 A repo that releases only on GitHub needs no secret. It sets `publish = false` in each crate, and `tag_unpublished = ["cargo/__NAME__-cli"]` under `[git]` in [[.sampo/config.toml]].
 
@@ -61,8 +63,8 @@ The command `__NAME__` prints its version.
 
 The job `ci` runs the checks on the pushed commit first, and nothing publishes until they pass.
 
-1. A push that adds a changeset publishes a nightly, such as `0.1.0-nightly.20261220.31`, and replaces the prerelease "Nightly" with it.
+1. A push that adds a changeset publishes a nightly, such as `0.1.0-nightly.20261220.31`, and replaces the prerelease "Nightly" with it. Each crate of a nightly needs the exact version of the others.
 2. While a changeset waits, the job `release` opens or updates the pull request "chore: release __NAME__" from the branch `release/master`. It removes the changesets, sets the new version, and writes the changelogs.
-3. The merge of that pull request makes the stable release: the crates, the tag `v<version>`, and the GitHub release.
+3. The merge of that pull request makes the stable release: the crates, the tag `v<version>`, and the GitHub release. Only the user merges it, because a version on crates.io stays there for good.
 
 A GitHub release has the binary for each architecture, the `.crate` file of each crate that goes to crates.io, and `badge.json`, which feeds the badges of the README. The tag tells that a stable release is done, so a release that fails before its tag runs again on the next push.
