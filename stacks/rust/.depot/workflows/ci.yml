@@ -1,23 +1,25 @@
 name: CI
 
-# The checks of a pull request and of the merge queue. release.yml calls this
-# workflow too, so a release waits for the same jobs on its own commit.
+# The checks of a pull request and of the merge queue.
 #
+#   scope    finds the release PR, which runs none of the jobs below. GitHub
+#            counts a skipped required job as passed.
 #   check    fmt, clippy, the release setup of every crate and changeset, a
 #            publish dry run, and the knowledge base in lat.md.
 #   test     every test.
 #
-# The branch rules require both.
+# The branch rules require check and test. The queue tests the commit that
+# lands, so no check runs again on master.
 #
-# sccache keeps every compiled crate in Depot Cache, shared by all jobs and
-# branches. rust-cache keeps the registry and the dependencies in `target`,
-# saved by runs outside pull requests. The tools and the pnpm store each have
-# a cache keyed by their versions.
+# A pull request and the queue read only the caches of their own branch and of
+# master, and master runs no check. So the speed comes from sccache, which
+# keeps every compiled crate in Depot Cache for all jobs and branches. The
+# cargo tools are downloaded as binaries. rust-cache keeps the registry and
+# `target` between the pushes of one pull request.
 
 on:
   pull_request:
   merge_group:
-  workflow_call:
   workflow_dispatch:
 
 concurrency:
@@ -31,7 +33,38 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The release PR is the one that the bot of Depot opened from the branch
+  # `release/master` of this repo. A title or a branch name alone does not
+  # count. The queue names only the number of the pull request, and the author
+  # of its commit is the person who queued it, so the job asks GitHub.
+  scope:
+    runs-on: depot-ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      release: ${{ steps.pr.outputs.release }}
+    steps:
+      - id: pr
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+        run: |
+          if [ -z "$PR" ]; then
+            PR=$(sed -E 's|^refs/heads/gh-readonly-queue/master/pr-([0-9]+)-[0-9a-f]+$|\1|' <<< "$QUEUE_REF")
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"release=\(
+            .user.login == "depot-code-access[bot]"
+            and .head.ref == "release/master"
+            and .head.repo.full_name == .base.repo.full_name)"' | tee -a "$GITHUB_OUTPUT"
+
+  # A job below also runs when the job scope fails, because a skipped job
+  # passes. A required job is not a matrix, because a skipped matrix does not
+  # report the names of its parts.
   check:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.release != 'true' }}
     runs-on: depot-ubuntu-24.04-4
     steps:
       - uses: actions/checkout@v7
@@ -75,6 +108,8 @@ jobs:
       - run: pnpm lat
 
   test:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.release != 'true' }}
     runs-on: depot-ubuntu-24.04-8
     steps:
       - uses: actions/checkout@v7

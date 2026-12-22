@@ -1,22 +1,24 @@
 name: CI
 
-# The checks of a pull request and of the merge queue. release.yml calls this
-# workflow too, so a release waits for `check` and `test` on its own commit.
+# The checks of a pull request and of the merge queue.
 #
+#   scope    finds the release pull request, which runs none of the jobs
+#            below. GitHub counts a skipped required job as passed.
 #   check    format, lint, types, and the knowledge base in lat.md.
 #   test     every test.
 #   preview  deploys the pull request to a stage of its own, `pr-<number>`.
-#   verify   proves over HTTP that the preview works. A pull request that
-#            changes only docs, CI files or Markdown files skips it.
+#            Only a pull request that changes what the site shows gets one.
+#   verify   proves over HTTP that the preview works. A pull request without
+#            a preview skips it.
 #
-# The branch rules require all four. Only a pull request runs the last two,
-# and GitHub counts a skipped job as passed. Without the secrets of a deploy,
-# `preview` deploys nothing and `verify` is skipped.
+# The branch rules require the last four. The merge queue runs only `check`
+# and `test`, on the commit that lands, so no check runs again on master.
+# Without the secrets of a deploy, `preview` deploys nothing and `verify` is
+# skipped.
 
 on:
   pull_request:
   merge_group:
-  workflow_call:
   workflow_dispatch:
 
 concurrency:
@@ -31,7 +33,49 @@ env:
   COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
+  # The release pull request is the one that the bot of Depot opened from the branch
+  # `changeset-release/master` of this repo. A title or a branch name alone does not
+  # count. The queue names only the number of the pull request, and the author
+  # of its commit is the person who queued it, so the job asks GitHub.
+  scope:
+    runs-on: depot-ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      release: ${{ steps.pr.outputs.release }}
+      preview: ${{ steps.files.outputs.preview }}
+    steps:
+      - id: pr
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+        run: |
+          if [ -z "$PR" ]; then
+            PR=$(sed -E 's|^refs/heads/gh-readonly-queue/master/pr-([0-9]+)-[0-9a-f]+$|\1|' <<< "$QUEUE_REF")
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"release=\(
+            .user.login == "depot-code-access[bot]"
+            and .head.ref == "changeset-release/master"
+            and .head.repo.full_name == .base.repo.full_name)"' | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: files
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[] | .filename, .previous_filename // empty')
+          echo "preview=$(bash scripts/ci/preview-needed.sh <<< "$files")" | tee -a "$GITHUB_OUTPUT"
+
+  # A skipped job passes, so the jobs below also run when the job scope fails.
   check:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.release != 'true' }}
     runs-on: depot-ubuntu-24.04-4
     steps:
       - uses: actions/checkout@v7
@@ -42,6 +86,8 @@ jobs:
       - run: git diff --exit-code
 
   test:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.release != 'true' }}
     runs-on: depot-ubuntu-24.04-4
     steps:
       - uses: actions/checkout@v7
@@ -51,10 +97,10 @@ jobs:
       - run: pnpm test
 
   preview:
-    needs: [check, test]
-    # A pull request from a fork gets no secret, and the release pull request
-    # changes only versions.
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref != 'changeset-release/master'
+    needs: [scope, check, test]
+    # A pull request from a fork gets no secret. A failed `scope` must not skip this
+    # job, so it checks the results of the jobs before it by hand.
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.test.result == 'success' && needs.scope.outputs.release != 'true' && needs.scope.outputs.preview != 'false' && github.event.pull_request.head.repo.full_name == github.repository }}
     permissions:
       contents: read
       pull-requests: write
@@ -62,7 +108,6 @@ jobs:
     runs-on: depot-ubuntu-24.04-4
     outputs:
       deployed: ${{ steps.deploy.outputs.deployed }}
-      verify: ${{ steps.preview.outputs.verify }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -78,8 +123,6 @@ jobs:
         run: |
           current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open") | .head.sha')
           if [[ "$current" == "$COMMIT_SHA" ]]; then echo current=true >> "$GITHUB_OUTPUT"; fi
-          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
-          echo "verify=$(bash scripts/ci/verify-needed.sh <<< "$files")" >> "$GITHUB_OUTPUT"
       - id: deploy
         if: steps.preview.outputs.current == 'true'
         run: bash scripts/ci/deploy.sh
@@ -96,8 +139,8 @@ jobs:
           message: "**Preview:** ${{ env.SITE_ORIGIN }}"
 
   verify:
-    needs: [check, test, preview]
-    if: needs.preview.outputs.deployed == 'true' && needs.preview.outputs.verify == 'true'
+    needs: preview
+    if: ${{ !cancelled() && needs.preview.result == 'success' && needs.preview.outputs.deployed == 'true' }}
     permissions:
       contents: read
       pull-requests: write

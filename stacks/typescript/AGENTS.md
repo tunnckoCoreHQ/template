@@ -27,4 +27,4 @@ pnpm build
 - A page in `lat.md` or `docs` carries no date and no change log. The Git history is the log.
 - A pull request that adds behavior adds its proof to `packages/verify/src/run.ts`.
 - A pull request that changes what a user gets adds a changeset in `.changeset/`. The section "Release" of `lat.md/development.md` gives the format.
-- Never approve or merge the release pull request from `changeset-release/master`. Its merge deploys production, so only the user lands it.
+- Never approve, merge, or push to the release pull request from `changeset-release/master`. Its merge deploys production. CI approves it, and only the user merges it.
