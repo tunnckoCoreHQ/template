@@ -19,6 +19,8 @@ on:
     paths:
       - docs/**
       - site/**
+      - .depot/version.sh
+      - .depot/actions/build-site/**
 __SLOT_preview-paths__
 
 __SLOT_preview-concurrency__
@@ -32,9 +34,6 @@ jobs:
   preview:
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 45
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       # A check that did not start yet has no check run, so the step waits for
       # each name. `hold / label` is not here: a held pull request has a preview.
@@ -78,22 +77,36 @@ __SLOT_preview-moved__
       # deploys nothing.
       - if: github.event.action != 'closed'
         uses: ./.depot/actions/build-site
+        with:
+          channel: preview
+          commit: ${{ github.event.pull_request.head.sha }}
+          pr: ${{ github.event.pull_request.number }}
       # `cf previews deploy` prints a JSON object with the URLs of the preview
       # and of this deployment, between other build output.
       - name: Deploy the preview
         id: deploy
-        if: github.event.action != 'closed' && env.CLOUDFLARE_API_TOKEN != ''
+        if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
         working-directory: site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::warning::Not deployed, because this repo has no secret CLOUDFLARE_API_TOKEN. See lat.md/website.md."
+            exit 0
+          fi
           set -o pipefail
-          pnpm exec cf previews deploy --preview-name "pr-${{ github.event.pull_request.number }}" 2>&1 | tee "$RUNNER_TEMP/preview.log"
+          pnpm exec cf previews deploy --prebuilt --preview-name "pr-${{ github.event.pull_request.number }}" 2>&1 | tee "$RUNNER_TEMP/preview.log"
           sed -n '/^{$/,/^}$/p' "$RUNNER_TEMP/preview.log" > "$RUNNER_TEMP/preview.json"
           url=$(jq -er '.preview_urls[0]' "$RUNNER_TEMP/preview.json")
           deployment=$(jq -er '.deployment_urls[0]' "$RUNNER_TEMP/preview.json")
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "deployment=$deployment" >> "$GITHUB_OUTPUT"
+      - name: Check that the preview serves this commit
+        if: steps.deploy.outputs.url != ''
+        run: bash .depot/version.sh check "${{ steps.deploy.outputs.url }}" "${{ github.event.pull_request.head.sha }}"
       - name: Comment the preview URL
-        if: steps.deploy.outcome == 'success'
+        if: steps.deploy.outputs.url != ''
         uses: ./.depot/actions/preview-comment
         with:
           message: |
@@ -108,14 +121,19 @@ __SLOT_preview-app__
       # Cloudflare answers that with the error 10025.
       - name: Delete the preview
         id: delete
-        if: github.event.action == 'closed' && env.CLOUDFLARE_API_TOKEN != ''
+        if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
         working-directory: site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then exit 0; fi
           out=$(pnpm exec cf previews delete "pr-${{ github.event.pull_request.number }}" --worker __NAME__-site --force 2>&1) && status=0 || status=$?
           echo "$out"
           if [ "$status" -ne 0 ]; then grep -q '\[10025\] Preview not found' <<<"$out"; fi
+          echo "deleted=true" >> "$GITHUB_OUTPUT"
       - name: Mark the preview comment
-        if: steps.delete.outcome == 'success'
+        if: steps.delete.outputs.deleted == 'true'
         uses: ./.depot/actions/preview-comment
         with:
           message: "**Site preview:** deleted, because this pull request closed."

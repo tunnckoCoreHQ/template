@@ -7,7 +7,7 @@
   "type": "module",
   "packageManager": "pnpm@11.22.0",
   "scripts": {
-    "build": "esbuild src/index.ts --bundle --format=esm --outfile=dist/index.js",
+    "build": "esbuild src/index.ts --bundle --format=esm --outfile=dist/index.js && mkdir -p dist/client",
     "check": "ultracite fix --type-aware --type-check && tsc --noEmit",
     "test": "node --test test/*.test.ts"
   },

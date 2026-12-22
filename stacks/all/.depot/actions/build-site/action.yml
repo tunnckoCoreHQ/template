@@ -1,5 +1,19 @@
 name: Build the site
-description: Builds the site into `site/dist`. The render cache of Blume is keyed by what the site is built from. Needs the action setup-site first.
+description: Builds the site with its `/version.json` into `site/.cloudflare/output`, which `cf` deploys with `--prebuilt`. So the step that deploys, and has the token, builds nothing. The render cache of Blume is keyed by what the site is built from. Needs the action setup-site first.
+
+inputs:
+  channel:
+    description: The channel of the deploy, `preview`, `nightly`, or `prod`.
+    required: true
+  commit:
+    description: The full SHA of the commit that the deploy shows.
+    required: true
+  version:
+    description: The version that the deploy ships. Empty when it ships none.
+    default: ""
+  pr:
+    description: The number of the pull request of a preview.
+    default: ""
 
 runs:
   using: composite
@@ -15,3 +29,19 @@ runs:
     - run: pnpm build
       shell: bash
       working-directory: site
+    - name: Write version.json
+      shell: bash
+      env:
+        COMMIT: ${{ inputs.commit }}
+        CHANNEL: ${{ inputs.channel }}
+        VERSION: ${{ inputs.version }}
+        PR: ${{ inputs.pr }}
+      run: bash .depot/version.sh write site/dist
+    # `cf previews deploy` takes only a build with this mark, and `cf deploy`
+    # only one without it. The nightly site is a preview for Cloudflare.
+    - name: Build the output for Cloudflare
+      shell: bash
+      working-directory: site
+      env:
+        CLOUDFLARE_PREVIEW_BUILD: ${{ inputs.channel != 'prod' }}
+      run: pnpm exec cf build
