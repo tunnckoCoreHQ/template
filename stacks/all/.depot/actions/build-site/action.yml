@@ -1,0 +1,17 @@
+name: Build the site
+description: Builds the site into `site/dist`. The render cache of Blume is keyed by what the site is built from. Needs the action setup-site first.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v6
+      with:
+        path: |
+          site/.blume/.cache
+          site/node_modules/.cache/blume
+        key: blume-${{ hashFiles('site/pnpm-lock.yaml') }}-${{ hashFiles('docs/**', 'site/blume.config.ts', 'site/pages/**', 'site/public/**') }}
+        restore-keys: |
+          blume-${{ hashFiles('site/pnpm-lock.yaml') }}-
+    - run: pnpm build
+      shell: bash
+      working-directory: site

@@ -1,0 +1,19 @@
+      # Turbo keeps the results of check, test, and build in Depot Cache, which
+      # all branches share.
+      - uses: ./.depot/actions/setup
+      - run: pnpm check
+      - name: The check changed no file
+        run: git diff --exit-code
+      - run: pnpm build
+      # The notes of a release come from the changelog of the package, which gets
+      # the line of a changeset only when the changeset names it.
+      - name: Every changeset names the package
+        run: |
+          status=0
+          for changeset in .changeset/*.md; do
+            if [ -e "$changeset" ] && ! grep -qE "^[\"']@tunnckocore/__NAME__[\"']: " "$changeset"; then
+              echo "::error::The changeset $changeset does not name @tunnckocore/__NAME__."
+              status=1
+            fi
+          done
+          exit $status

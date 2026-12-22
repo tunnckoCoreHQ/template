@@ -1,0 +1,1 @@
+So the speed does not come from a cache of `master`. Turbo keeps the results of `check`, `test`, and `build` in Depot Cache, which all branches share. Depot CI connects the two by itself.

@@ -1,0 +1,20 @@
+      # The app of the same preview, at `app.pr-<number>.__NAME__.wgw.lol`.
+      - uses: ./.depot/actions/setup-app
+        with:
+          stage: pr-${{ github.event.pull_request.number }}
+      - name: Deploy the app
+        id: app
+        if: github.event.action != 'closed'
+        working-directory: app
+        env:
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+          ALCHEMY_PASSWORD: ${{ secrets.ALCHEMY_PASSWORD }}
+          ALCHEMY_STATE_TOKEN: ${{ secrets.ALCHEMY_STATE_TOKEN }}
+        run: pnpm build && bash ci/deploy.sh
+      - name: Comment the app URL
+        if: steps.app.outputs.deployed == 'true'
+        uses: ./.depot/actions/preview-comment
+        with:
+          marker: app-preview
+          message: "**App preview:** ${{ env.APP_ORIGIN }}"
+

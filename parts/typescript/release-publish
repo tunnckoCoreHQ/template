@@ -1,0 +1,12 @@
+      - uses: ./.depot/actions/setup
+      - if: needs.plan.outputs.publish == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: ${{ runner.temp }}/package
+      - if: needs.plan.outputs.publish == 'true'
+        name: Publish the package and create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: bash .depot/publish.sh "${{ needs.plan.outputs.channel }}" "$RUNNER_TEMP/package"

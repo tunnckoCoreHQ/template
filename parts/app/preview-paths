@@ -1,0 +1,4 @@
+      # The last pattern that matches a path decides. The script
+      # .depot/preview-needed.sh reads this list for the job verify of ci.yml.
+      - app/**
+      - "!app/test/**"

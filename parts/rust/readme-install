@@ -1,0 +1,3 @@
+```sh
+cargo install --locked __NAME__-cli
+```

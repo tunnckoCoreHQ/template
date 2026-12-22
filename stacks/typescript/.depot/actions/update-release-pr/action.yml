@@ -1,0 +1,22 @@
+name: Update the release PR
+description: Opens or updates the release PR from the changesets that wait. Needs a clean checkout of master and the action setup.
+
+outputs:
+  updated:
+    description: Whether there is a release PR now.
+    value: ${{ steps.changesets.outcome == 'success' }}
+
+runs:
+  using: composite
+  steps:
+    # The action commits through the GitHub API, which signs the commit, because
+    # `master` takes only signed commits.
+    - uses: ./.depot/actions/setup
+    - id: changesets
+      name: Open or update the release PR
+      uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51
+      with:
+        github-token: ${{ github.token }}
+        version-script: pnpm exec changeset version
+        commit-message: "chore: release __NAME__"
+        pr-title: "chore: release __NAME__"

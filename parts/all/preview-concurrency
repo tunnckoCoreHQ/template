@@ -1,0 +1,5 @@
+# A push and a close stop the run before them, so an older run cannot deploy
+# the preview again after the delete.
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true

@@ -1,0 +1,32 @@
+  build:
+    name: ${{ needs.plan.outputs.channel }} build (${{ matrix.arch }})
+    needs: plan
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: depot-ubuntu-24.04-4
+          - arch: aarch64
+            runner: depot-ubuntu-24.04-arm-4
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.depot/actions/setup
+        with:
+          cache: binaries
+          tools: sampo@0.28.0
+      - if: needs.plan.outputs.channel == 'nightly' && needs.plan.outputs.publish == 'true'
+        uses: ./.depot/actions/nightly-version
+      - run: cargo build --release -p __NAME__-cli
+      - name: Pack the binary
+        run: |
+          mkdir pack
+          cp target/release/__NAME__ LICENSE pack/
+          tar -czf "__NAME__-${{ matrix.arch }}-unknown-linux-gnu.tar.gz" -C pack __NAME__ LICENSE
+      - uses: actions/upload-artifact@v7
+        with:
+          name: __NAME__-${{ matrix.arch }}
+          path: __NAME__-${{ matrix.arch }}-unknown-linux-gnu.tar.gz
+          if-no-files-found: error

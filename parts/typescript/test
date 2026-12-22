@@ -1,0 +1,2 @@
+      - uses: ./.depot/actions/setup
+      - run: pnpm test

@@ -1,0 +1,32 @@
+name: Verify the app
+description: Proves over HTTP that the deployed app works. The report goes to the job summary and to the artifact `verify`. Any failed proof fails the job.
+
+inputs:
+  commit:
+    description: The commit that the app runs.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: app
+      env:
+        COMMIT: ${{ inputs.commit }}
+      run: node verify.ts "$APP_ORIGIN" "$COMMIT" "$RUNNER_TEMP/verify"
+    - if: always()
+      shell: bash
+      env:
+        COMMIT: ${{ inputs.commit }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/verify" && cd "$RUNNER_TEMP/verify"
+        if [ ! -f report.md ]; then
+          printf '### ❌ Live verification did not finish on [%s](%s)\n\nThe job log tells why.\n' "${APP_ORIGIN#https://}" "$APP_ORIGIN" > report.md
+        fi
+        printf '\nCommit [`%s`](https://github.com/%s/commit/%s) · [Job log](%s)\n' "${COMMIT::7}" "$GITHUB_REPOSITORY" "$COMMIT" "$DEPOT_JOB_URL" >> report.md
+        cat report.md >> "$GITHUB_STEP_SUMMARY"
+    - if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: verify
+        path: ${{ runner.temp }}/verify

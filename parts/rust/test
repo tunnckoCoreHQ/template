@@ -1,0 +1,4 @@
+      - uses: ./.depot/actions/setup
+        with:
+          cache: test
+      - run: cargo test

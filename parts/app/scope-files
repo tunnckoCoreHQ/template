@@ -1,0 +1,9 @@
+      - uses: actions/checkout@v7
+      - id: files
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[] | .filename, .previous_filename // empty')
+          echo "preview=$(bash .depot/preview-needed.sh <<< "$files")" | tee -a "$GITHUB_OUTPUT"

@@ -1,0 +1,26 @@
+name: Set up the app
+description: Node, pnpm, and the packages of the folder `app`. With a stage, it also gives the next steps STAGE and APP_ORIGIN.
+
+inputs:
+  stage:
+    description: "`prod`, `nightly`, or `pr-<number>`."
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v6.1.1
+      with:
+        package_json_file: app/package.json
+    - uses: actions/setup-node@v7
+      with:
+        node-version-file: site/.node-version
+        cache: pnpm
+        cache-dependency-path: app/pnpm-lock.yaml
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+      working-directory: app
+    - if: inputs.stage != ''
+      run: bash ci/stage.sh "${{ inputs.stage }}"
+      shell: bash
+      working-directory: app

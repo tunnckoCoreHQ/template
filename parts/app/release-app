@@ -1,0 +1,45 @@
+  app:
+    name: ${{ needs.plan.outputs.channel }} app
+    needs: [plan, build]
+    runs-on: depot-ubuntu-24.04-4
+    concurrency:
+      group: app-${{ needs.plan.outputs.channel }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.depot/actions/setup-app
+        with:
+          stage: ${{ needs.plan.outputs.channel }}
+      - name: Deploy the app
+        id: app
+        working-directory: app
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ALCHEMY_PASSWORD: ${{ secrets.ALCHEMY_PASSWORD }}
+          ALCHEMY_STATE_TOKEN: ${{ secrets.ALCHEMY_STATE_TOKEN }}
+        run: pnpm build && bash ci/deploy.sh --adopt
+      # The verification runs on nightly and never on a release. A pass adds a
+      # comment to the merged pull request.
+      - if: needs.plan.outputs.channel == 'nightly' && steps.app.outputs.deployed == 'true'
+        name: Verify nightly
+        uses: ./.depot/actions/verify
+        with:
+          commit: ${{ github.sha }}
+      - if: needs.plan.outputs.channel == 'nightly' && steps.app.outputs.deployed == 'true'
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          number=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0].number // empty')
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+      - if: steps.pr.outputs.number != ''
+        uses: ./.depot/actions/verify-report
+        with:
+          pr: ${{ steps.pr.outputs.number }}
+          marker: __NAME__-verify-nightly
+

@@ -1,0 +1,4 @@
+      - uses: ./.depot/actions/setup-app
+      - name: Test the app
+        working-directory: app
+        run: pnpm test

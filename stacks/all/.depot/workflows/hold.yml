@@ -1,4 +1,4 @@
-name: Hold
+name: hold
 
 # The label "do not merge" holds a pull request. The job fails while the label
 # is on, and the branch rules require it. Without the label it is skipped, and

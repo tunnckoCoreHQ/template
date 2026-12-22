@@ -1,0 +1,2 @@
+
+A change to `app` also runs `pnpm install`, `pnpm check`, `pnpm test`, and `pnpm build` in the folder `app`.
