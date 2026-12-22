@@ -25,7 +25,7 @@ case "${1:-}" in -h | --help) usage; exit ;; esac
 [ $# -eq 3 ] || { usage >&2; exit 2; }
 stack=$1 description=$3
 if [ "$stack" = all ] || [ ! -d "$stacks/$stack" ]; then
-  fail "no stack '$stack', see $stacks"
+  fail "no stack '$stack', only: $(ls "$stacks" | grep -vx all | xargs)"
 fi
 [ -d "$2" ] || fail "no folder '$2'"
 dir=$(cd "$2" && pwd)
