@@ -1,0 +1,52 @@
+name: Set up Rust
+description: The toolchain of rust-toolchain.toml, sccache on Depot Cache, cargo tools, and rust-cache.
+
+inputs:
+  cache:
+    description: The name of the rust-cache entry, one for each job.
+    required: true
+  tools:
+    description: Cargo tools to install, as crate@version separated by spaces.
+    default: ""
+  workspaces:
+    description: More rust-cache workspaces, as `path -> target` lines.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: mozilla-actions/sccache-action@v0.0.11
+    # Depot gives no cache token to pull requests from forks, and then rustc
+    # runs without sccache.
+    - name: Compile through sccache
+      shell: bash
+      run: |
+        if [ -n "${SCCACHE_WEBDAV_TOKEN:-}" ]; then
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+        fi
+    - name: Install Rust
+      shell: bash
+      run: rustup toolchain install && rustc --version
+    - if: inputs.tools != ''
+      uses: actions/cache@v6
+      with:
+        path: ~/tools
+        key: tools-${{ runner.os }}-${{ runner.arch }}-${{ inputs.tools }}
+    - if: inputs.tools != ''
+      name: Install ${{ inputs.tools }}
+      shell: bash
+      run: |
+        echo "$HOME/tools/bin" >> "$GITHUB_PATH"
+        for tool in ${{ inputs.tools }}; do
+          if ! cargo install --root "$HOME/tools" --list | grep -qx "${tool%@*} v${tool#*@}:"; then
+            cargo install --locked --root "$HOME/tools" "$tool"
+          fi
+        done
+    - uses: Swatinem/rust-cache@v2.9.3
+      with:
+        shared-key: ${{ inputs.cache }}
+        workspaces: |
+          . -> target
+          ${{ inputs.workspaces }}
+        save-if: ${{ github.event_name != 'pull_request' }}

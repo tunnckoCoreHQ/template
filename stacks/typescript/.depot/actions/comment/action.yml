@@ -1,0 +1,45 @@
+name: Comment on the pull request
+description: Writes a comment on the pull request. CI keeps one comment per marker and pull request and edits it in place.
+
+inputs:
+  pr:
+    description: The pull request that gets the comment.
+    required: true
+  marker:
+    description: Tells this comment apart from the other comments of CI.
+    required: true
+  message:
+    description: The Markdown text of the comment.
+    default: ""
+  file:
+    description: A file that holds the Markdown text, when there is no `message`.
+    default: ""
+  create:
+    description: Whether to create the comment when the pull request has none. With `false`, a missing comment stays missing.
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    # The marker in the first line finds the comment again. Only a comment of
+    # a bot counts, so a person who quotes the marker does not get edited.
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        PR: ${{ inputs.pr }}
+        MARKER: ${{ inputs.marker }}
+        MESSAGE: ${{ inputs.message }}
+        FILE: ${{ inputs.file }}
+        CREATE: ${{ inputs.create }}
+      run: |
+        marker="<!-- __NAME__-$MARKER -->"
+        ids=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+          --jq ".[] | select(.user.type == \"Bot\" and (.body | startswith(\"$marker\"))) | .id")
+        id=${ids%%$'\n'*}
+        body="$marker"$'\n'"${MESSAGE:-$(cat "$FILE")}"
+        if [ -n "$id" ]; then
+          gh api --method PATCH "repos/$REPO/issues/comments/$id" -f body="$body" --jq .html_url
+        elif [ "$CREATE" = true ]; then
+          gh api "repos/$REPO/issues/$PR/comments" -f body="$body" --jq .html_url
+        fi

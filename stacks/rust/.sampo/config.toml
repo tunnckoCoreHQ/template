@@ -1,0 +1,11 @@
+[git]
+default_branch = "master"
+# The tag of a release is `v<version>`, on the crate of the CLI.
+short_tags = "__NAME__-cli"
+
+[github]
+repository = "tunnckoCoreHQ/__NAME__"
+
+[packages]
+# Every crate takes its version from the workspace, so they are one group.
+fixed = [["cargo/__NAME__-core", "cargo/__NAME__-cli"]]

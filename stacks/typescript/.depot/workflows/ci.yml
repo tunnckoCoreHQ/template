@@ -1,0 +1,114 @@
+name: CI
+
+# The checks of a pull request and of the merge queue. release.yml calls this
+# workflow too, so a release waits for `check` and `test` on its own commit.
+#
+#   check    format, lint, types, and the knowledge base in lat.md.
+#   test     every test.
+#   preview  deploys the pull request to a stage of its own, `pr-<number>`.
+#   verify   proves over HTTP that the preview works. A pull request that
+#            changes only docs, CI files or Markdown files skips it.
+#
+# The branch rules require all four. Only a pull request runs the last two,
+# and GitHub counts a skipped job as passed. Without the secrets of a deploy,
+# `preview` deploys nothing and `verify` is skipped.
+
+on:
+  pull_request:
+  merge_group:
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  # A cancelled deploy can leave a stage half made.
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  check:
+    runs-on: depot-ubuntu-24.04-4
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.depot/actions/setup
+      - run: pnpm check
+      - run: git diff --exit-code
+
+  test:
+    runs-on: depot-ubuntu-24.04-4
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.depot/actions/setup
+      - run: pnpm test
+
+  preview:
+    needs: [check, test]
+    # A pull request from a fork gets no secret, and the release pull request
+    # changes only versions.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref != 'changeset-release/master'
+    permissions:
+      contents: read
+      pull-requests: write
+    environment: preview
+    runs-on: depot-ubuntu-24.04-4
+    outputs:
+      deployed: ${{ steps.deploy.outputs.deployed }}
+      verify: ${{ steps.preview.outputs.verify }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.depot/actions/setup
+      - run: bash scripts/ci/stage.sh pr-${{ github.event.pull_request.number }}
+      - run: pnpm build
+      # A run that is not on the head of an open pull request deploys nothing.
+      - id: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open") | .head.sha')
+          if [[ "$current" == "$COMMIT_SHA" ]]; then echo current=true >> "$GITHUB_OUTPUT"; fi
+          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
+          echo "verify=$(bash scripts/ci/verify-needed.sh <<< "$files")" >> "$GITHUB_OUTPUT"
+      - id: deploy
+        if: steps.preview.outputs.current == 'true'
+        run: bash scripts/ci/deploy.sh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ALCHEMY_PASSWORD: ${{ secrets.ALCHEMY_PASSWORD }}
+          ALCHEMY_STATE_TOKEN: ${{ secrets.ALCHEMY_STATE_TOKEN }}
+      - if: steps.deploy.outputs.deployed == 'true'
+        uses: ./.depot/actions/comment
+        with:
+          pr: ${{ github.event.pull_request.number }}
+          marker: preview
+          message: "**Preview:** ${{ env.SITE_ORIGIN }}"
+
+  verify:
+    needs: [check, test, preview]
+    if: needs.preview.outputs.deployed == 'true' && needs.preview.outputs.verify == 'true'
+    permissions:
+      contents: read
+      pull-requests: write
+    runs-on: depot-ubuntu-24.04-4
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.depot/actions/setup
+      - run: bash scripts/ci/stage.sh pr-${{ github.event.pull_request.number }}
+      - uses: ./.depot/actions/verify
+        with:
+          commit: ${{ github.event.pull_request.head.sha }}
+          pr: ${{ github.event.pull_request.number }}

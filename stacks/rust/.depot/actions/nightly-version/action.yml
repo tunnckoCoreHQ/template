@@ -1,0 +1,27 @@
+name: Set the nightly version
+description: Runs `sampo release`, then sets `<planned version>-nightly.<UTC date>.<commit count>` in the manifests and in Cargo.lock. Needs sampo and a checkout with the full history.
+
+outputs:
+  version:
+    description: The nightly version.
+    value: ${{ steps.version.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    # The date and the count come from the commit, so every job that builds
+    # one nightly gets the same version.
+    - id: version
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        SAMPO_RELEASE_BRANCH: master
+      run: |
+        sampo release
+        planned=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "__NAME__-cli") | .version')
+        day=$(TZ=UTC0 git log -1 --format=%cd --date=format-local:%Y%m%d)
+        version="$planned-nightly.$day.$(git rev-list --count HEAD)"
+        sed -i "0,/^version = \"[^\"]*\"$/s//version = \"$version\"/" Cargo.toml
+        sed -i "s/^__NAME__-core = { version = \"[^\"]*\"/__NAME__-core = { version = \"=$version\"/" crates/__NAME__-cli/Cargo.toml
+        cargo update --workspace
+        echo "version=$version" | tee -a "$GITHUB_OUTPUT"

@@ -1,0 +1,14 @@
+{
+  "name": "verify",
+  "private": true,
+  "description": "The live verification: proves over HTTP that a deployed stage works end to end",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}

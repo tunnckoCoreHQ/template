@@ -1,0 +1,84 @@
+name: CI
+
+# The checks of a pull request and of the merge queue. release.yml calls this
+# workflow too, so a release waits for the same jobs on its own commit.
+#
+#   check    fmt, clippy, the release setup of every crate and changeset, a
+#            publish dry run, and the knowledge base in lat.md.
+#   test     every test.
+#
+# The branch rules require both.
+#
+# sccache keeps every compiled crate in Depot Cache, shared by all jobs and
+# branches. rust-cache keeps the registry and the dependencies in `target`,
+# saved by runs outside pull requests. The tools and the pnpm store each have
+# a cache keyed by their versions.
+
+on:
+  pull_request:
+  merge_group:
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: depot-ubuntu-24.04-4
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.depot/actions/setup
+        with:
+          cache: check
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      # Sampo refuses a release when a crate is outside the fixed group, and
+      # the notes of a release come from the changelog of `__NAME__-cli`, which
+      # gets the line of a changeset only when the changeset names it.
+      - name: Every crate and every changeset fits the release setup
+        run: |
+          status=0
+          for crate in $(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name'); do
+            if ! grep -q "^fixed = .*\"cargo/$crate\"" .sampo/config.toml; then
+              echo "::error::The crate $crate is not in the fixed group of .sampo/config.toml."
+              status=1
+            fi
+            for changeset in .sampo/changesets/*.md; do
+              if [ -e "$changeset" ] && ! grep -q "^cargo/$crate: " "$changeset"; then
+                echo "::error::The changeset $changeset does not name cargo/$crate."
+                status=1
+              fi
+            done
+          done
+          exit $status
+      # The version does not change between releases, so cargo would build
+      # against its old copy of a workspace crate.
+      - name: Drop the copies of the workspace crates that cargo caches by version
+        run: |
+          rm -rf "${CARGO_HOME:-$HOME/.cargo}"/registry/src/-*/__NAME__-*
+          cargo clean --workspace
+      - run: cargo publish --workspace --dry-run
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lat
+
+  test:
+    runs-on: depot-ubuntu-24.04-8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.depot/actions/setup
+        with:
+          cache: test
+      - run: cargo test

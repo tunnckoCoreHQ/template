@@ -1,0 +1,24 @@
+name: Hold
+
+# The label "do not merge" holds a pull request. The job fails while the label
+# is on, and the branch rules require it. Without the label it is skipped, and
+# GitHub counts a skipped required job as passed. The merge queue sends no
+# labels, so the job is skipped there too: the label does not stop a pull
+# request that is already in the queue.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  label:
+    if: contains(github.event.pull_request.labels.*.name, 'do not merge')
+    runs-on: depot-ubuntu-24.04
+    steps:
+      - run: |
+          echo "::error::Remove the label \"do not merge\" to land this pull request."
+          exit 1

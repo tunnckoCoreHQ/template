@@ -1,0 +1,43 @@
+name: Verify the stage
+description: Proves over HTTP that the deployed stage works. The report goes to the job summary, to the artifact `verify`, and to a comment on the pull request. Any failed proof fails the job.
+
+inputs:
+  commit:
+    description: The commit that the stage runs.
+    required: true
+  pr:
+    description: The pull request that gets the report. Without one, no comment is written.
+    default: ""
+  marker:
+    description: Tells the comment apart from the other comments of CI.
+    default: verify
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        COMMIT: ${{ inputs.commit }}
+      run: node packages/verify/src/run.ts "$SITE_ORIGIN" "$COMMIT" "$RUNNER_TEMP/verify"
+    - if: always()
+      shell: bash
+      env:
+        COMMIT: ${{ inputs.commit }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/verify" && cd "$RUNNER_TEMP/verify"
+        if [ ! -f report.md ]; then
+          printf '### ❌ Live verification did not finish on [%s](%s)\n\nThe job log tells why.\n' "${SITE_ORIGIN#https://}" "$SITE_ORIGIN" > report.md
+        fi
+        printf '\nCommit [`%s`](https://github.com/%s/commit/%s) · [Job log](%s)\n' "${COMMIT::7}" "$GITHUB_REPOSITORY" "$COMMIT" "$DEPOT_JOB_URL" >> report.md
+        cat report.md >> "$GITHUB_STEP_SUMMARY"
+    - if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: verify
+        path: ${{ runner.temp }}/verify
+    - if: always() && inputs.pr != ''
+      uses: ./.depot/actions/comment
+      with:
+        pr: ${{ inputs.pr }}
+        marker: ${{ inputs.marker }}
+        file: ${{ runner.temp }}/verify/report.md
