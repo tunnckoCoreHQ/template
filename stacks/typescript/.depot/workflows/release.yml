@@ -28,6 +28,10 @@ env:
 jobs:
   ci:
     uses: ./.depot/workflows/ci.yml
+    # The job preview asks for this permission, also when it is skipped.
+    permissions:
+      contents: read
+      pull-requests: write
 
   build:
     runs-on: depot-ubuntu-24.04-4
