@@ -24,7 +24,7 @@ The label "do not merge" holds a pull request, because the required job of [[.de
 
 [Sampo](https://github.com/bruits/sampo) versions the crates from changesets, and [[.depot/workflows/release.yml]] publishes them to crates.io and to GitHub on a push to `master`.
 
-Every crate takes one version from [[Cargo.toml]], and [[.sampo/config.toml]] holds them in one fixed group.
+Every crate takes one version from [[Cargo.toml]], and [[.sampo/config.toml]] holds them in one fixed group. A release tags each crate: `v<version>` for `__NAME__-cli`, and `<crate>-v<version>` for the others.
 
 ### Access to crates.io
 
@@ -40,7 +40,7 @@ Add the secret before the first changeset lands, because a nightly without it fa
 
 A crate names another crate of the workspace with a `version` and a `path`, because crates.io takes no dependency without a version.
 
-A repo that releases only on GitHub needs no secret. It sets `publish = false` in each crate, and `tag_unpublished = ["cargo/__NAME__-cli"]` under `[git]` in [[.sampo/config.toml]].
+A repo that releases only on GitHub needs no secret. It sets `publish = false` in each crate. In [[.sampo/config.toml]] it sets `tag_unpublished = ["cargo/__NAME__-cli"]` and removes `ignore_unpublished`.
 
 ### Add a changeset
 
@@ -55,9 +55,9 @@ cargo/__NAME__-cli: minor
 The command `__NAME__` prints its version.
 ```
 
-- The changeset names every crate with one level: `patch` for a fix, `minor` for a new feature, and `major` for a change that breaks a user.
+- The changeset names every published crate with one level: `patch` for a fix, `minor` for a new feature, and `major` for a change that breaks a user.
 - The text says what a user gets. It becomes a line of the changelog and of the release notes.
-- The job `check` fails for a changeset that leaves a crate out, and for a crate outside the fixed group.
+- The job `check` fails for a changeset that leaves a published crate out, and for one outside the fixed group.
 
 ### What a push to master does
 
@@ -65,6 +65,6 @@ The job `ci` runs the checks on the pushed commit first, and nothing publishes u
 
 1. A push that adds a changeset publishes a nightly, such as `0.1.0-nightly.20261220.31`, and replaces the prerelease "Nightly" with it. Each crate of a nightly needs the exact version of the others.
 2. While a changeset waits, the job `release` opens or updates the pull request "chore: release __NAME__" from the branch `release/master`. It removes the changesets, sets the new version, and writes the changelogs.
-3. The merge of that pull request makes the stable release: the crates, the tag `v<version>`, and the GitHub release. Only the user merges it, because a version on crates.io stays there for good.
+3. The merge of that pull request makes the stable release: the crates, the tags, and the GitHub release. Only the user merges it, because a version on crates.io stays there for good.
 
-A GitHub release has the binary for each architecture, the `.crate` file of each crate that goes to crates.io, and `badge.json`, which feeds the badges of the README. The tag tells that a stable release is done, so a release that fails before its tag runs again on the next push.
+A GitHub release has an archive for each architecture with the binary and the license, the `.crate` file of each crate that goes to crates.io, and `badge.json`, which feeds the badges of the README. The tag `v<version>` tells that a stable release is done, so a release that fails before its tag runs again on the next push.

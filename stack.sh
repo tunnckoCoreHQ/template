@@ -52,8 +52,8 @@ for source in "$stacks/all" "$stacks/$stack"; do
 done
 
 cd "$dir"
+# The format of a line depends on the length of the name.
 case "$stack" in
-  rust) cargo generate-lockfile && pnpm install --lockfile-only ;;
-  # The format depends on the length of the name, and the check fixes it.
+  rust) cargo generate-lockfile && cargo fmt && pnpm install --lockfile-only ;;
   typescript) pnpm install && pnpm check ;;
 esac

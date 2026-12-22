@@ -93,7 +93,11 @@ jobs:
       - if: needs.plan.outputs.channel == 'nightly'
         uses: ./.depot/actions/nightly-version
       - run: cargo build --release -p __NAME__-cli
-      - run: tar -czf "__NAME__-${{ matrix.target }}.tar.gz" -C target/release __NAME__
+      - name: Pack the binary
+        run: |
+          mkdir pack
+          cp target/release/__NAME__ LICENSE pack/
+          tar -czf "__NAME__-${{ matrix.target }}.tar.gz" -C pack __NAME__ LICENSE
       - uses: actions/upload-artifact@v7
         with:
           name: __NAME__-${{ matrix.target }}

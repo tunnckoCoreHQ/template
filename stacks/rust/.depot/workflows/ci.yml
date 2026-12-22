@@ -40,13 +40,13 @@ jobs:
           cache: check
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
-      # Sampo refuses a release when a crate is outside the fixed group, and
+      # Sampo refuses a release when a published crate is outside the fixed group, and
       # the notes of a release come from the changelog of `__NAME__-cli`, which
       # gets the line of a changeset only when the changeset names it.
-      - name: Every crate and every changeset fits the release setup
+      - name: Every published crate and every changeset fits the release setup
         run: |
           status=0
-          for crate in $(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name'); do
+          for crate in $(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.publish != []) | .name'); do
             if ! grep -q "^fixed = .*\"cargo/$crate\"" .sampo/config.toml; then
               echo "::error::The crate $crate is not in the fixed group of .sampo/config.toml."
               status=1
