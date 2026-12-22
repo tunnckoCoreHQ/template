@@ -1,0 +1,31 @@
+---
+import PageLayout from "blume/components/layout/PageLayout.astro";
+import data from "blume:data";
+
+const { config } = data;
+const action = "inline-flex h-11 items-center rounded-xl px-5 text-[0.9375rem] font-semibold";
+---
+
+<PageLayout
+  site={{ title: config.title, description: config.description }}
+  logo={config.logo}
+  banner={config.banner}
+  analytics={config.analytics}
+  navigation={data.navigation}
+  favicon={config.favicon}
+  fontCssVars={data.fontCssVars}
+  themeMode={config.theme.mode}
+  searchEnabled={config.search.enabled}
+  siteUrl={config.site}
+  ogEnabled={config.og.enabled}
+  page={{ title: config.title, description: config.description }}
+>
+  <section class="mx-auto w-[min(100%_-_3rem,81rem)] py-20 lg:py-32">
+    <h1 class="text-[clamp(2.5rem,7vw,4.75rem)] leading-[1.02] font-bold tracking-[-0.035em]">{config.title}</h1>
+    <p class="mt-6 max-w-[60ch] text-lg leading-relaxed text-muted-foreground text-pretty">{config.description}</p>
+    <div class="mt-8 flex flex-wrap gap-3">
+      <a class={`${action} bg-accent text-accent-foreground`} href="/docs">Read the docs</a>
+      <a class={`${action} border border-border`} href="https://github.com/tunnckoCoreHQ/__NAME__">GitHub</a>
+    </div>
+  </section>
+</PageLayout>

@@ -1,0 +1,8 @@
+```sh
+pnpm install
+pnpm check
+pnpm test
+pnpm build
+```
+
+The command `pnpm check` also fixes the format, and CI fails when that changes a file.

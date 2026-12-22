@@ -1,0 +1,6 @@
+            # The checks of an older commit may never start.
+            head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}" --jq 'if .state == "open" then .head.sha else .state end') || head=$SHA
+            if [ "$head" != "$SHA" ]; then
+              echo "::error::The pull request is now at $head, so this commit gets no preview."
+              exit 1
+            fi

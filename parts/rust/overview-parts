@@ -1,0 +1,2 @@
+| `crates/__NAME__-core` | The library. It holds the behavior, and it knows nothing of the command line. |
+| `crates/__NAME__-cli` | The binary `__NAME__`. It reads arguments, calls the library, and prints. |

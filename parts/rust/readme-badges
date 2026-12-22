@@ -1,0 +1,3 @@
+[![stable](https://badgen.net/https/github.com/tunnckoCoreHQ/__NAME__/releases/latest/download/badge.json)](https://crates.io/crates/__NAME__-cli)
+[![nightly](https://badgen.net/https/github.com/tunnckoCoreHQ/__NAME__/releases/download/nightly/badge.json)](https://github.com/tunnckoCoreHQ/__NAME__/releases/tag/nightly)
+[![docs.rs](https://badgen.net/badge/docs.rs/__NAME__-core/blue?icon=rust)](https://docs.rs/__NAME__-core)

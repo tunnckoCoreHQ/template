@@ -1,0 +1,4 @@
+      - uses: ./.depot/actions/setup-app
+      - name: Check the app
+        working-directory: app
+        run: pnpm check && git diff --exit-code .

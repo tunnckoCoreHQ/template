@@ -1,0 +1,1 @@
+- A pull request that adds behavior to the app adds its proof to `app/verify.ts`.

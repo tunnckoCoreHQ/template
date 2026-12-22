@@ -1,0 +1,36 @@
+      # A pull request and the queue read only the caches of their own branch
+      # and of master, and master runs no check. So the speed comes from
+      # sccache, which keeps every compiled crate in Depot Cache for all jobs
+      # and branches. rust-cache keeps the registry and `target` between the
+      # pushes of one pull request.
+      - uses: ./.depot/actions/setup
+        with:
+          cache: check
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      # Sampo refuses a release when a published crate is outside the fixed group, and
+      # the notes of a release come from the changelog of `__NAME__-cli`, which
+      # gets the line of a changeset only when the changeset names it.
+      - name: Every published crate and every changeset fits the release setup
+        run: |
+          status=0
+          for crate in $(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.publish != []) | .name'); do
+            if ! grep -q "^fixed = .*\"cargo/$crate\"" .sampo/config.toml; then
+              echo "::error::The crate $crate is not in the fixed group of .sampo/config.toml."
+              status=1
+            fi
+            for changeset in .sampo/changesets/*.md; do
+              if [ -e "$changeset" ] && ! grep -q "^cargo/$crate: " "$changeset"; then
+                echo "::error::The changeset $changeset does not name cargo/$crate."
+                status=1
+              fi
+            done
+          done
+          exit $status
+      # The version does not change between releases, so cargo would build
+      # against its old copy of a workspace crate.
+      - name: Drop the copies of the workspace crates that cargo caches by version
+        run: |
+          rm -rf "${CARGO_HOME:-$HOME/.cargo}"/registry/src/-*/__NAME__-*
+          cargo clean --workspace
+      - run: cargo publish --workspace --dry-run

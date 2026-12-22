@@ -1,0 +1,79 @@
+name: ci
+
+# The checks of a pull request and of the merge queue.
+#
+#   scope    finds the release PR, which runs none of the jobs below. GitHub
+#            counts a skipped required job as passed.
+#   check    format, lints, types, the release setup, and the knowledge base in
+#            lat.md.
+#   test     every test.
+#
+# The branch rules require check and test. The queue tests the commit that
+# lands, so no check runs again on master. The workflow preview.yml waits for
+# these jobs, then deploys the preview of a pull request that changes the site.
+
+on:
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+__SLOT_env__
+jobs:
+  # The release PR is the one that the bot of Depot opened from the branch
+  # `__RELEASE_BRANCH__` of this repo. A title or a branch name alone does not
+  # count. The queue names only the number of the pull request, and the author
+  # of its commit is the person who queued it, so the job asks GitHub.
+  scope:
+    runs-on: depot-ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      release: ${{ steps.pr.outputs.release }}
+__SLOT_scope-outputs__
+    steps:
+      - id: pr
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+        run: |
+          if [ -z "$PR" ]; then
+            PR=$(sed -E 's|^refs/heads/gh-readonly-queue/master/pr-([0-9]+)-[0-9a-f]+$|\1|' <<< "$QUEUE_REF")
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"release=\(
+            .user.login == "depot-code-access[bot]"
+            and .head.ref == "__RELEASE_BRANCH__"
+            and .head.repo.full_name == .base.repo.full_name)"' | tee -a "$GITHUB_OUTPUT"
+__SLOT_scope-files__
+
+  # A job below also runs when the job scope fails, because a skipped job
+  # passes. A required job is not a matrix, because a skipped matrix does not
+  # report the names of its parts.
+  check:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.release != 'true' }}
+    runs-on: depot-ubuntu-24.04-4
+    steps:
+      - uses: actions/checkout@v7
+__SLOT_check__
+      - uses: ./.depot/actions/setup-site
+      - name: Check the knowledge base
+        working-directory: site
+        run: pnpm lat
+
+  test:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.release != 'true' }}
+    runs-on: depot-ubuntu-24.04-8
+    steps:
+      - uses: actions/checkout@v7
+__SLOT_test__
+__SLOT_ci-jobs__

@@ -1,12 +1,11 @@
 node_modules/
 dist/
 .turbo/
-.blume/
-.alchemy/
-.wrangler/
-.cloudflare/
+.cache/
+*.tsbuildinfo
+*.log
+.DS_Store
+
+# Secrets and local environment.
 .env*
 .dev.vars*
-.output/
-.tanstack/
-*.tsbuildinfo

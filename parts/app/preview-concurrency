@@ -1,0 +1,5 @@
+# A deploy or a delete of the app that stops halfway leaves resources that
+# Alchemy does not know. So a run waits for the run before it.
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: false

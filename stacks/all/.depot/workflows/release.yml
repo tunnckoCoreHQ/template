@@ -1,0 +1,123 @@
+name: release
+
+# What a push to master ships. See the page lat.md/release.md. The queue already
+# ran the checks on the same commit, so none runs here.
+#
+#   plan      the channel: `prod` for the merge of the release PR, else
+#             `nightly`.
+#   build     what the publish job ships.
+#   site      production at __NAME__.wgw.lol for `prod`, and the preview at
+#             nightly.__NAME__.wgw.lol for `nightly`.
+#   publish   prod: the packages, the tag `v<version>`, and the GitHub release.
+#             nightly: the same for the version
+#             `<version>-nightly.<UTC date>.<commit count>`, when the push adds
+#             a changeset. Then it updates and approves the release PR.
+#
+# A trigger cannot tell the merge of the release PR from another merge, and a
+# skipped job shows on the commit. So both channels run the same jobs, with the
+# channel in their names, and a step decides what applies to one channel only.
+#
+# Each job waits for the one before it, so a commit that does not build ships
+# nothing.
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+__SLOT_env__
+jobs:
+  plan:
+    runs-on: depot-ubuntu-24.04
+    outputs:
+      channel: ${{ steps.plan.outputs.channel }}
+      publish: ${{ steps.plan.outputs.publish }}
+      pending: ${{ steps.plan.outputs.pending }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Find what the push ships
+        id: plan
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -o pipefail
+          bash .depot/plan.sh "$BEFORE" | tee -a "$GITHUB_OUTPUT"
+
+__SLOT_release-build__
+
+  site:
+    name: ${{ needs.plan.outputs.channel }} site
+    needs: [plan, build]
+    runs-on: depot-ubuntu-24.04-4
+    concurrency:
+      group: site-${{ needs.plan.outputs.channel }}
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.depot/actions/setup-site
+      - uses: ./.depot/actions/build-site
+      - name: Deploy the site
+        working-directory: site
+        env:
+          CHANNEL: ${{ needs.plan.outputs.channel }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::warning::Not deployed, because this repo has no secret CLOUDFLARE_API_TOKEN. See lat.md/website.md."
+            exit 0
+          fi
+          case "$CHANNEL" in
+            prod) pnpm exec cf deploy ;;
+            nightly) pnpm exec cf previews deploy --preview-name nightly ;;
+            *) echo "::error::No channel \"$CHANNEL\"."; exit 1 ;;
+          esac
+
+__SLOT_release-app__
+  publish:
+    name: ${{ needs.plan.outputs.channel }} publish
+    needs:
+      - plan
+      - build
+      - site
+__SLOT_release-needs__
+    runs-on: depot-ubuntu-24.04-4
+    concurrency:
+      group: publish-${{ needs.plan.outputs.channel }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+__SLOT_release-publish__
+
+      # The release PR, from a clean checkout. A run that is no longer the head
+      # of master leaves it to the run of the newer commit. A release updates it
+      # too when a changeset landed just before the release PR did.
+      - if: needs.plan.outputs.pending == 'true'
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.head.outputs.current == 'true'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - if: steps.head.outputs.current == 'true'
+        id: release-pr
+        uses: ./.depot/actions/update-release-pr
+      - if: steps.release-pr.outputs.updated == 'true'
+        uses: ./.depot/actions/approve-release-pr
+        with:
+          approver-token: ${{ secrets.OLSTENLARCK_HQ_PAT }}

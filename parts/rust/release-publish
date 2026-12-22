@@ -1,0 +1,50 @@
+      - uses: ./.depot/actions/setup
+        with:
+          cache: release
+          tools: sampo@0.28.0
+      - if: needs.plan.outputs.publish == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: __NAME__-*
+          path: ${{ runner.temp }}/assets
+          merge-multiple: true
+
+      # The merge of the release PR.
+      - if: needs.plan.outputs.channel == 'prod'
+        uses: ./.depot/actions/pack-crates
+        with:
+          path: ${{ runner.temp }}/assets
+      # The command is `publish`, because a changeset can land before the
+      # release PR does, and then Sampo by itself only updates the release PR.
+      - if: needs.plan.outputs.channel == 'prod'
+        name: Publish the crates and create the GitHub release
+        uses: bruits/sampo/crates/sampo-github-action@cargo-sampo-github-action-v0.25.0
+        with:
+          command: publish
+          cargo-token: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          create-github-release: __NAME__-cli
+          release-assets: ${{ runner.temp }}/assets/*
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # Sampo has no input for the title of a GitHub release. The asset
+      # `badge.json` feeds the stable badge of the README through badgen.
+      - if: needs.plan.outputs.channel == 'prod'
+        name: Title the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          gh release edit "v$version" --title "__NAME__ v$version" --latest
+          printf '{"subject":"stable","status":"v%s","color":"cyan"}\n' "$version" > "$RUNNER_TEMP/badge.json"
+          gh release upload "v$version" "$RUNNER_TEMP/badge.json" --clobber
+
+      # A merge that adds a changeset.
+      - if: needs.plan.outputs.channel == 'nightly' && needs.plan.outputs.publish == 'true'
+        id: version
+        uses: ./.depot/actions/nightly-version
+      - if: steps.version.outputs.version != ''
+        uses: ./.depot/actions/publish-nightly
+        with:
+          version: ${{ steps.version.outputs.version }}
+          assets: ${{ runner.temp }}/assets
+          cargo-token: ${{ secrets.CARGO_REGISTRY_TOKEN }}

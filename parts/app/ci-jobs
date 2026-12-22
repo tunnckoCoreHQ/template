@@ -1,0 +1,49 @@
+
+  # Proves over HTTP that the app on the preview of this commit works. The
+  # branch rules require it.
+  #
+  # The preview is not required, and a skipped job passes. So this job does not
+  # depend on the result of another job: it runs for every pull request that
+  # gets a preview, and fails when the preview failed. A pull request from a
+  # fork gets no preview of the app.
+  verify:
+    needs: scope
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.release != 'true' && needs.scope.outputs.preview != 'false' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      checks: read
+      contents: read
+      pull-requests: write
+    env:
+      DEPLOYS: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Wait for the preview of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          while true; do
+            conclusion=$(gh api "repos/$GITHUB_REPOSITORY/commits/$COMMIT/check-runs" -X GET -f check_name="preview / preview" --jq '.check_runs | max_by(.id) | .conclusion // empty') || conclusion=
+            case "$conclusion" in
+              success) break ;;
+              "") sleep 5 ;;
+              *) echo "::error::The preview ended as $conclusion."; exit 1 ;;
+            esac
+          done
+          if [ "$DEPLOYS" != true ]; then
+            echo "::warning::Nothing to verify, because this repo has no secret CLOUDFLARE_API_TOKEN. See lat.md/app.md."
+          fi
+      - if: env.DEPLOYS == 'true'
+        uses: ./.depot/actions/setup-app
+        with:
+          stage: pr-${{ github.event.pull_request.number }}
+      - if: env.DEPLOYS == 'true'
+        uses: ./.depot/actions/verify
+        with:
+          commit: ${{ github.event.pull_request.head.sha }}
+      - if: always() && env.DEPLOYS == 'true'
+        uses: ./.depot/actions/verify-report
+        with:
+          pr: ${{ github.event.pull_request.number }}

@@ -1,0 +1,17 @@
+name: Set up the site
+description: Node, pnpm, and the packages of the folder `site`. The pnpm store has a cache keyed by the lockfile. The nightly site saves it on master, where every pull request and the merge queue can read it.
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v6.1.1
+      with:
+        package_json_file: site/package.json
+    - uses: actions/setup-node@v7
+      with:
+        node-version-file: site/.node-version
+        cache: pnpm
+        cache-dependency-path: site/pnpm-lock.yaml
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+      working-directory: site
