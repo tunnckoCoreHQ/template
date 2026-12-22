@@ -1,0 +1,57 @@
+name: Update the release PR
+description: Opens or updates the release PR from the changesets that wait, and approves it as the other account. Needs a clean checkout of master with the full history.
+
+inputs:
+  approver-token:
+    description: The token of the account that approves the pull request.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Sampo makes the release branch again from master on every run, with
+    # one commit. GitHub creates that commit and signs it, because `master`
+    # takes only signed commits.
+    - id: sampo
+      name: Open or update the release PR
+      uses: bruits/sampo/crates/sampo-github-action@cargo-sampo-github-action-v0.25.0
+      with:
+        pr-branch: release/master
+        pr-title: "chore: release __NAME__"
+        commit-via-api: true
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+    # The branch rules want an approval from another account than the one that
+    # pushed. The approval names the commit, so it never covers a later push.
+    # GitHub shows a push on the pull request a moment late, and a push that it
+    # has not processed yet drops the approval. So the step waits for the head
+    # of the branch, and checks that the approval holds.
+    # The job does not merge: the user clicks "Merge when ready".
+    - if: steps.sampo.outputs.released == 'true'
+      name: Approve the release PR
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        APPROVER_TOKEN: ${{ inputs.approver-token }}
+      run: |
+        if [ -z "$APPROVER_TOKEN" ]; then
+          echo "::warning::Not approved, because this repo has no secret OLSTENLARCK_HQ_PAT. See lat.md/development.md."
+          exit 0
+        fi
+        repo="repos/$GITHUB_REPOSITORY"
+        head=$(gh api "$repo/git/ref/heads/release/master" --jq .object.sha)
+        for _ in {1..30}; do
+          pr=$(gh api "$repo/pulls?state=open&base=master&head=$GITHUB_REPOSITORY_OWNER:release/master" --jq ".[] | select(.head.sha == \"$head\") | .number")
+          if [ -n "$pr" ]; then break; fi
+          sleep 2
+        done
+        if [ -z "$pr" ]; then
+          echo "::error::The release PR does not show the commit $head."
+          exit 1
+        fi
+
+        review=$(GH_TOKEN=$APPROVER_TOKEN gh api "$repo/pulls/$pr/reviews" -f event=APPROVE -f commit_id="$head" --jq .id)
+        sleep 10
+        state=$(gh api "$repo/pulls/$pr/reviews/$review" --jq .state)
+        echo "The approval of $head on #$pr is $state."
+        [ "$state" = APPROVED ]

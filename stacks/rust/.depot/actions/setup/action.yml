@@ -6,7 +6,7 @@ inputs:
     description: The name of the rust-cache entry, one for each job.
     required: true
   tools:
-    description: Cargo tools to install, as crate@version separated by spaces.
+    description: Cargo tools to install, as crate@version separated by commas.
     default: ""
   workspaces:
     description: More rust-cache workspaces, as `path -> target` lines.
@@ -15,7 +15,10 @@ inputs:
 runs:
   using: composite
   steps:
+    # sccache v0.22.0 gets an error for each read from Depot Cache.
     - uses: mozilla-actions/sccache-action@v0.0.11
+      with:
+        version: v0.21.0
     # Depot gives no cache token to pull requests from forks, and then rustc
     # runs without sccache.
     - name: Compile through sccache
@@ -28,25 +31,17 @@ runs:
     - name: Install Rust
       shell: bash
       run: rustup toolchain install && rustc --version
+    # These are the binaries that each tool releases, so they need no cache.
     - if: inputs.tools != ''
-      uses: actions/cache@v6
+      uses: taiki-e/install-action@v2.91.6
       with:
-        path: ~/tools
-        key: tools-${{ runner.os }}-${{ runner.arch }}-${{ inputs.tools }}
-    - if: inputs.tools != ''
-      name: Install ${{ inputs.tools }}
-      shell: bash
-      run: |
-        echo "$HOME/tools/bin" >> "$GITHUB_PATH"
-        for tool in ${{ inputs.tools }}; do
-          if ! cargo install --root "$HOME/tools" --list | grep -qx "${tool%@*} v${tool#*@}:"; then
-            cargo install --locked --root "$HOME/tools" "$tool"
-          fi
-        done
+        tool: ${{ inputs.tools }}
+    # A cache of a pull request serves the later pushes of that pull request.
+    # Nothing can read a cache of the merge queue again, so the queue saves none.
     - uses: Swatinem/rust-cache@v2.9.3
       with:
         shared-key: ${{ inputs.cache }}
         workspaces: |
           . -> target
           ${{ inputs.workspaces }}
-        save-if: ${{ github.event_name != 'pull_request' }}
+        save-if: ${{ github.event_name != 'merge_group' }}

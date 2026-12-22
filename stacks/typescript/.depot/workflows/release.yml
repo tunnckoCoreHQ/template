@@ -1,19 +1,25 @@
 name: Release
 
-# The release, on a push to master only, so a pull request and the merge queue
-# show none of these jobs. See the section "Release" of lat.md/development.md.
+# What a push to master ships. See the section "Release" of
+# lat.md/development.md. The queue already ran the checks on the same commit,
+# so none runs here.
 #
-#   ci          the checks of ci.yml on the pushed commit.
-#   build       every package.
-#   nightly     deploys the commit to the stage `nightly`.
-#   version     opens or updates the release PR while a changeset waits.
-#   release     tags the version after the release PR is merged.
-#   production  deploys the tag to the stage `prod`, then creates the GitHub
-#               release.
-#   verify      proves over HTTP that nightly works, and comments on the
-#               merged pull request.
+#   plan      the channel. `prod` for the merge of the release pull request,
+#             else `nightly`.
+#   deploy    builds and deploys the stage of the channel. On nightly, it then
+#             proves over HTTP that the stage works.
+#   publish   the GitHub release: `v<version>` on prod, and on nightly a
+#             prerelease when the push adds a changeset. Then it updates and
+#             approves the release pull request.
 #
-# Without the secrets of a deploy, nothing deploys and `verify` is skipped.
+# A trigger cannot tell the merge of the release pull request from another
+# merge, and a skipped job shows on the commit. So both channels run the same
+# jobs, with the channel in their names, and a step decides what applies to
+# one channel only.
+#
+# Each job waits for the one before it, so a commit that does not build or
+# does not work publishes nothing. Without the secrets of a deploy, nothing
+# deploys and nothing is verified.
 
 on:
   push:
@@ -26,43 +32,49 @@ env:
   COMMIT_SHA: ${{ github.sha }}
 
 jobs:
-  ci:
-    uses: ./.depot/workflows/ci.yml
-    # The job preview asks for this permission, also when it is skipped.
+  plan:
     permissions:
       contents: read
-      pull-requests: write
-
-  build:
-    runs-on: depot-ubuntu-24.04-4
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.depot/actions/setup
-      - run: pnpm build
-
-  nightly:
-    needs: [ci, build]
-    concurrency: deploy-nightly
-    environment: nightly
-    runs-on: depot-ubuntu-24.04-4
+      pull-requests: read
+    runs-on: depot-ubuntu-24.04
     outputs:
-      deployed: ${{ steps.deploy.outputs.deployed }}
-      verify: ${{ steps.changes.outputs.verify }}
+      channel: ${{ steps.plan.outputs.channel }}
+      publish: ${{ steps.plan.outputs.publish }}
+      pending: ${{ steps.plan.outputs.pending }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - id: changes
+          fetch-depth: 2
+      - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          verify=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.files[].filename' | bash scripts/ci/verify-needed.sh)
-          echo "verify=$verify" >> "$GITHUB_OUTPUT"
+          set -o pipefail
+          bash scripts/ci/plan.sh | tee -a "$GITHUB_OUTPUT"
+
+  deploy:
+    name: ${{ needs.plan.outputs.channel }} deploy
+    needs: plan
+    concurrency: deploy-${{ needs.plan.outputs.channel }}
+    permissions:
+      contents: write
+      pull-requests: write
+    environment: ${{ needs.plan.outputs.channel }}
+    runs-on: depot-ubuntu-24.04-4
+    outputs:
+      deployed: ${{ steps.deploy.outputs.deployed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup
-      - run: bash scripts/ci/stage.sh nightly
+      - run: bash scripts/ci/stage.sh ${{ needs.plan.outputs.channel }}
       - run: pnpm build
+      - if: needs.plan.outputs.channel == 'prod'
+        run: bash scripts/ci/release.sh tag
+        env:
+          GH_TOKEN: ${{ github.token }}
       - id: deploy
         run: bash scripts/ci/deploy.sh --adopt
         env:
@@ -71,9 +83,26 @@ jobs:
           ALCHEMY_PASSWORD: ${{ secrets.ALCHEMY_PASSWORD }}
           ALCHEMY_STATE_TOKEN: ${{ secrets.ALCHEMY_STATE_TOKEN }}
 
-  version:
-    needs: nightly
-    concurrency: changesets-master
+      # The report also goes to the merged pull request.
+      - if: needs.plan.outputs.channel == 'nightly' && steps.deploy.outputs.deployed == 'true'
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          number=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0].number // empty')
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+      - if: needs.plan.outputs.channel == 'nightly' && steps.deploy.outputs.deployed == 'true'
+        name: Verify nightly
+        uses: ./.depot/actions/verify
+        with:
+          commit: ${{ github.sha }}
+          pr: ${{ steps.pr.outputs.number }}
+          marker: verify-nightly
+
+  publish:
+    name: ${{ needs.plan.outputs.channel }} publish
+    needs: [plan, deploy]
+    concurrency: publish-${{ needs.plan.outputs.channel }}
     permissions:
       contents: write
       pull-requests: write
@@ -84,8 +113,19 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: ./.depot/actions/setup
-      # A later push updates the release PR itself.
-      - id: head
+      # The notes of a nightly name its site only when it is deployed.
+      - if: needs.deploy.outputs.deployed == 'true'
+        run: bash scripts/ci/stage.sh ${{ needs.plan.outputs.channel }}
+      - if: needs.plan.outputs.publish == 'true'
+        name: Create the GitHub release
+        run: bash scripts/ci/release.sh ${{ needs.plan.outputs.channel }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # A run that is no longer the head of master leaves the release pull
+      # request to the run of the newer commit.
+      - if: needs.plan.outputs.pending == 'true'
+        id: head
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -100,74 +140,35 @@ jobs:
           version-script: pnpm exec changeset version
           commit-message: "chore: release __NAME__"
           pr-title: "chore: release __NAME__"
-
-  release:
-    needs: nightly
-    runs-on: depot-ubuntu-24.04-4
-    permissions:
-      contents: write
-      pull-requests: read
-    outputs:
-      tag: ${{ steps.plan.outputs.tag }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - id: plan
-        run: bash scripts/ci/release.sh plan
+      # The branch rules want an approval from another account than the one that pushed. The approval
+      # names the commit, so it never covers a later push. GitHub shows a push on the pull request a
+      # moment late, and a push that it has not processed yet drops the approval. So the step waits for
+      # the head of the branch, and checks that the approval holds. The job does not merge: the user
+      # clicks "Merge when ready".
+      - if: steps.head.outputs.current == 'true'
+        name: Approve the release pull request
         env:
           GH_TOKEN: ${{ github.token }}
-
-  production:
-    needs: release
-    if: needs.release.outputs.tag != ''
-    concurrency: deploy-prod
-    permissions:
-      contents: write
-    environment: prod
-    runs-on: depot-ubuntu-24.04-4
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          ref: refs/tags/${{ needs.release.outputs.tag }}
-      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - uses: ./.depot/actions/setup
-      - run: bash scripts/ci/stage.sh prod
-      - run: pnpm build
-      - run: bash scripts/ci/deploy.sh --adopt
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          ALCHEMY_PASSWORD: ${{ secrets.ALCHEMY_PASSWORD }}
-          ALCHEMY_STATE_TOKEN: ${{ secrets.ALCHEMY_STATE_TOKEN }}
-      - run: bash scripts/ci/release.sh publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-  verify:
-    needs: [nightly, release, version, production]
-    if: ${{ !cancelled() && !failure() && needs.nightly.outputs.deployed == 'true' && needs.nightly.outputs.verify == 'true' }}
-    concurrency: verify-nightly
-    permissions:
-      contents: read
-      pull-requests: write
-    runs-on: depot-ubuntu-24.04-4
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.depot/actions/setup
-      - run: bash scripts/ci/stage.sh nightly
-      - id: pr
-        env:
-          GH_TOKEN: ${{ github.token }}
+          APPROVER_TOKEN: ${{ secrets.OLSTENLARCK_HQ_PAT }}
         run: |
-          number=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0].number // empty')
-          echo "number=$number" >> "$GITHUB_OUTPUT"
-      - uses: ./.depot/actions/verify
-        with:
-          commit: ${{ github.sha }}
-          pr: ${{ steps.pr.outputs.number }}
-          marker: verify-nightly
+          if [ -z "$APPROVER_TOKEN" ]; then
+            echo "::warning::Not approved, because this repo has no secret OLSTENLARCK_HQ_PAT. See lat.md/development.md."
+            exit 0
+          fi
+          repo="repos/$GITHUB_REPOSITORY"
+          head=$(gh api "$repo/git/ref/heads/changeset-release/master" --jq .object.sha)
+          for _ in {1..30}; do
+            pr=$(gh api "$repo/pulls?state=open&base=master&head=$GITHUB_REPOSITORY_OWNER:changeset-release/master" --jq ".[] | select(.head.sha == \"$head\") | .number")
+            if [ -n "$pr" ]; then break; fi
+            sleep 2
+          done
+          if [ -z "$pr" ]; then
+            echo "::error::The release pull request does not show the commit $head."
+            exit 1
+          fi
+
+          review=$(GH_TOKEN=$APPROVER_TOKEN gh api "$repo/pulls/$pr/reviews" -f event=APPROVE -f commit_id="$head" --jq .id)
+          sleep 10
+          state=$(gh api "$repo/pulls/$pr/reviews/$review" --jq .state)
+          echo "The approval of $head on #$pr is $state."
+          [ "$state" = APPROVED ]

@@ -29,4 +29,4 @@ pnpm lat
 - The folder `lat.md` is the knowledge base of this repo, in the format of lat.md. A change to the behavior, the architecture, or a decision updates it in the same commit.
 - A page in `lat.md` or `docs` carries no date and no change log. The Git history is the log.
 - A pull request that changes what a user gets adds a changeset in `.sampo/changesets/`. The section "Release" of `lat.md/development.md` gives the format.
-- Never approve or merge the release pull request from `release/master`. Its merge publishes to crates.io, so only the user lands it.
+- Never approve, merge, or push to the release pull request from `release/master`. Its merge publishes to crates.io. CI approves it, and only the user merges it.

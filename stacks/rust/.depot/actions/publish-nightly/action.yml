@@ -1,0 +1,72 @@
+name: Publish the nightly
+description: Publishes the crates to crates.io, pushes the tag `v<version>`, and replaces the GitHub prerelease on the tag `nightly`. Needs the action nightly-version first. It leaves the checkout on the commit of the nightly.
+
+inputs:
+  version:
+    description: The nightly version.
+    required: true
+  assets:
+    description: The folder with the binaries of the release.
+    required: true
+  cargo-token:
+    description: The token for crates.io.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # The tags of a nightly are on a commit that holds its version and its
+    # changelog. That commit is on no branch.
+    - name: Commit the nightly version
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add -A
+        git commit -q -m "chore: nightly $VERSION"
+    - uses: ./.depot/actions/pack-crates
+      with:
+        path: ${{ inputs.assets }}
+    # The tag tells that the crates are published, so a second run of the job
+    # goes on with the GitHub release.
+    - name: Publish the nightly
+      shell: bash
+      env:
+        CARGO_REGISTRY_TOKEN: ${{ inputs.cargo-token }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        if ! git ls-remote --exit-code origin "refs/tags/v$VERSION"; then
+          cargo publish --workspace
+          git push origin "HEAD:refs/tags/v$VERSION"
+        fi
+    - name: Replace the nightly release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version }}
+        ASSETS: ${{ inputs.assets }}
+      run: |
+        notes="$RUNNER_TEMP/notes.md"
+        {
+          printf 'Version `%s`, from the commit [`%s`](%s).\n\n' "$VERSION" "${GITHUB_SHA::7}" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA"
+          printf 'Put the binary in `~/.local/bin`:\n\n```sh\ncurl -fsSL "%s/__NAME__-$(uname -m)-unknown-linux-gnu.tar.gz" \\\n  | tar -xz -C ~/.local/bin __NAME__\n```\n\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/nightly"
+          if ls "$ASSETS"/*.crate > /dev/null 2>&1; then
+            printf 'Install the CLI:\n\n```sh\ncargo install --locked __NAME__-cli --version %s\n```\n\n' "$VERSION"
+            printf 'Use the library of the same version:\n\n```toml\n[dependencies]\n__NAME__-core = "=%s"\n```\n\n' "$VERSION"
+          fi
+          printf '## Changes\n\n'
+          awk '/^## /{n++; next} n==1 && (seen || NF) {seen = 1; print}' crates/__NAME__-cli/CHANGELOG.md
+        } > "$notes"
+        # The asset `badge.json` feeds the nightly badge of the README through badgen.
+        printf '{"subject":"nightly","status":"v%s","color":"orange"}\n' "$VERSION" > "$RUNNER_TEMP/badge.json"
+
+        if gh release view nightly > /dev/null 2>&1; then
+          gh release delete nightly --yes
+        fi
+        git tag --force nightly
+        git push --force origin refs/tags/nightly
+        gh release create nightly --prerelease --verify-tag --title "Nightly" --notes-file "$notes" \
+          "$ASSETS"/* \
+          "$RUNNER_TEMP/badge.json"
